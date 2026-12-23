@@ -441,23 +441,21 @@ export async function adminSetQuestionTags(questionId, tagNames) {
 // and/or carrying a specific tag) used to drive the review queue: progress
 // counts, position, and navigation. Only the columns the queue needs, paged
 // past the 1000-row cap.
-export async function fetchReviewQueue({ categoryId = null, tagName = null, onlyInactive = false } = {}) {
+export async function fetchReviewQueue({ categoryId = null, tagName = null, sourceTag = null, onlyInactive = false } = {}) {
+  // Each named tag narrows the queue to questions carrying it; multiple tags
+  // (e.g. a source document plus "ai-rule-refs") are AND-ed together.
+  const tagNames = [tagName, sourceTag].filter(Boolean)
   let questionIds = null
-  if (tagName) {
-    // Resolve the tag to the set of question ids that carry it, so the queue
-    // can be scoped to (e.g.) just the machine-generated rule references.
-    const { data: tag, error: tagErr } = await supabase
-      .from('tags')
-      .select('id')
-      .eq('name', tagName)
-      .maybeSingle()
+  for (const name of tagNames) {
+    const { data: tag, error: tagErr } = await supabase.from('tags').select('id').eq('name', name).maybeSingle()
     if (tagErr) throw tagErr
     if (!tag) return []
     const links = await fetchAllRows(() =>
       supabase.from('question_tags').select('question_id').eq('tag_id', tag.id)
     )
-    questionIds = links.map((l) => l.question_id)
-    if (questionIds.length === 0) return []
+    const ids = new Set(links.map((l) => l.question_id))
+    questionIds = questionIds === null ? ids : new Set([...questionIds].filter((x) => ids.has(x)))
+    if (questionIds.size === 0) return []
   }
   return fetchAllRows(() => {
     let q = supabase
@@ -465,10 +463,20 @@ export async function fetchReviewQueue({ categoryId = null, tagName = null, only
       .select('id, external_id, reviewed_at, category_id, is_active')
       .order('external_id', { ascending: true })
     if (categoryId) q = q.eq('category_id', categoryId)
-    if (questionIds) q = q.in('id', questionIds)
+    if (questionIds) q = q.in('id', [...questionIds])
     if (onlyInactive) q = q.eq('is_active', false)
     return q
   })
+}
+
+// Distinct source-document tags (quizzes, tests, bulletins, study sets) for the
+// review-queue "source document" scope. Filters the tag list to the ones that
+// name a source document, newest-looking first via name sort.
+const SOURCE_TAG_RE = /(quiz|test|bulletin|rules-exchange|rules-study|review-topic|offseason|national|clinic)/i
+export async function fetchReviewSourceTags() {
+  const { data, error } = await supabase.from('tags').select('name').order('name')
+  if (error) throw error
+  return data.map((t) => t.name).filter((n) => SOURCE_TAG_RE.test(n) && !/^20\d\d-/.test(n))
 }
 
 // Full question row (with category name) for the one currently being edited.

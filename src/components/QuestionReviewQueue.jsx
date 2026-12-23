@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   fetchReviewQueue,
+  fetchReviewSourceTags,
   fetchQuestionById,
   fetchTagsForQuestions,
   markQuestionReviewed,
@@ -15,7 +16,20 @@ export default function QuestionReviewQueue({ categories, onClose, initialExtern
   const [onlyUnreviewed, setOnlyUnreviewed] = useState(false)
   const [onlyAiRefs, setOnlyAiRefs] = useState(initialAiRefs)
   const [onlyInactive, setOnlyInactive] = useState(false)
+  const [sourceTag, setSourceTag] = useState('')
+  const [sourceTags, setSourceTags] = useState([])
   const [formDirty, setFormDirty] = useState(false)
+
+  // Load the list of source-document tags once (for the "source" scope dropdown).
+  useEffect(() => {
+    let cancelled = false
+    fetchReviewSourceTags()
+      .then((tags) => !cancelled && setSourceTags(tags))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const [queue, setQueue] = useState([])
   const [queueLoading, setQueueLoading] = useState(true)
@@ -42,6 +56,7 @@ export default function QuestionReviewQueue({ categories, onClose, initialExtern
     fetchReviewQueue({
       categoryId: categoryFilter ? Number(categoryFilter) : null,
       tagName: onlyAiRefs ? 'ai-rule-refs' : null,
+      sourceTag: sourceTag || null,
       onlyInactive,
     })
       .then((rows) => {
@@ -58,7 +73,7 @@ export default function QuestionReviewQueue({ categories, onClose, initialExtern
     return () => {
       cancelled = true
     }
-  }, [categoryFilter, onlyAiRefs, onlyInactive])
+  }, [categoryFilter, onlyAiRefs, onlyInactive, sourceTag])
 
   // Load the full row + tags for whichever question is current.
   useEffect(() => {
@@ -201,6 +216,17 @@ export default function QuestionReviewQueue({ categories, onClose, initialExtern
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field" style={{ flex: '1 1 200px', marginBottom: 0 }}>
+          <label htmlFor="review-source">Source document</label>
+          <select id="review-source" value={sourceTag} onChange={(e) => setSourceTag(e.target.value)}>
+            <option value="">All sources</option>
+            {sourceTags.map((t) => (
+              <option key={t} value={t}>
+                {t}
               </option>
             ))}
           </select>
